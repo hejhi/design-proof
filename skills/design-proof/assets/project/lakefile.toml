@@ -1,0 +1,8 @@
+name = "design"
+defaultTargets = ["Design"]
+
+[[lean_lib]]
+name = "DesignProof"
+
+[[lean_lib]]
+name = "Design"
