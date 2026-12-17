@@ -33,9 +33,9 @@ If the scope of the idea or the directory is unclear, confirm them with the user
 `<skill-dir>` is the absolute path of the directory that contains this file. Run its script with Node.js:
 
 - `node <skill-dir>/scripts/check.mjs approve <design>` records the claim documents as approved. Run it only after the user approves them.
-- `node <skill-dir>/scripts/check.mjs check <design>` builds the project, audits every cited theorem, and prints each claim as `proven`, `refuted`, or `open`. It rejects claim documents that changed since approval, shared files that differ from the skill's copy, theorems that rely on `sorry` or on any axiom except `propext`, `Classical.choice`, and `Quot.sound`, formal claims not defined in `Design/Claims.lean` with the cited claim's identifier, designs not defined in `Design/Model.lean`, and evidence about more than one design or with more than one formal statement of a claim.
+- `node <skill-dir>/scripts/check.mjs check <design>` builds the project from a clean state, audits every cited theorem with `scripts/audit.lean`, rechecks in Lean's kernel every declaration that is not from Lean's own library, compares the definitions the build used with the skill's `DesignProof.lean`, and prints each claim as `proven`, `refuted`, or `open`. The audit reads the compiled project as data, so commands in the audited files cannot change how it reads them; it does not guard against code that the build runs, such as `#eval` or `run_cmd`, which provers must not write. It rejects a `lakefile.lean`, claim documents that changed since approval, shared files that differ from the skill's copy, theorems that rely on `sorry` or on any axiom except `propext`, `Classical.choice`, and `Quot.sound`, formal claims not defined in `Design/Claims.lean` with the cited claim's identifier, designs not defined in `Design/Model.lean`, and evidence about more than one design or with more than one formal statement of a claim.
 
-The script needs Lean's `lake` on the path, installed through `elan`. If it is missing, ask the user to install it.
+The script needs Lean's `lake` on the path. If it is missing, install `elan`, Lean's version manager, with its official installer for the platform; the first build then downloads the Lean version that `lean-toolchain` names.
 
 ## 1. Claims
 

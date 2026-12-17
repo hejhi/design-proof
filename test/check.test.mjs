@@ -113,15 +113,6 @@ test('a claim is proven by cited evidence with standard axioms', () => {
   assert.deepEqual(run('check', design()), { status: 0, out: [proven, 'design: Lock.design'], errors: [''] });
 });
 
-test('theorems are found by their namespace and section, however long Lean prints them', () => {
-  // A name this long makes Lean print its type and axioms on more than one line.
-  const inner = 'ANamespaceLongEnoughThatLeanWrapsTheTypeAndTheAxiomsOfTheTheoremsInItOntoMoreThanOneLine';
-  const nested = `section\nnamespace ${inner}\n${PROVEN.replace('theorem keepsHolder_evidence', 'theorem nested')}\nend ${inner}\nend\n`;
-  const { status, out } = run('check', design(nested));
-  assert.equal(status, 0);
-  assert.equal(out[0], `proven  claims/lock.scenarios.md §1.1 ${CLAIM_1_1} — Lock.keepsHolder by Lock.${inner}.nested`);
-});
-
 test('a claim without evidence is open', () => {
   const claims = `${CLAIMS}\n### §1.2 A release frees the lock\n\nWHILE the lock is held, WHEN its holder releases it, the lock SHALL become free.\n`;
   const { status, out, errors } = run('check', design(PROVEN, claims));
@@ -153,18 +144,25 @@ test('a citation must name an existing claim and precede its theorem', () => {
   const { status, errors } = run('check', design(body));
   assert.equal(status, 1);
   assert.deepEqual(errors, [
-    'error: Design/Evidence.lean:15: the line after a Claim citation must declare the theorem',
     'error: Design/Evidence.lean:5: Lock.keepsHolder_evidence cites claims/lock.scenarios.md §9.9, which does not exist',
     'error: Design/Evidence.lean:5: Lock.keepsHolder_evidence cites Lock.keepsHolder, whose doc comment does not begin with claims/lock.scenarios.md §9.9',
+    'error: Design/Evidence.lean:15: the line after a Claim citation must declare a theorem in a file that Design.lean imports',
   ]);
 });
 
 test('a cited theorem must have the type of its citation', () => {
-  const body = `-- Claim: claims/lock.scenarios.md §1.1\ntheorem unrelated : 1 = 1 := rfl`;
+  const body = `-- Claim: claims/lock.scenarios.md §1.1
+theorem unrelated : 1 = 1 := rfl
+
+-- Claim: claims/lock.scenarios.md §1.1
+theorem inline : Evidence (.onStep (fun s e => ∃ h, s = some h ∧ e = .acquire (!h)) (fun s _ s' => s' = s)) design where${PROOF}`;
   const { status, out, errors } = run('check', design(body));
   assert.equal(status, 1);
   assert.equal(out[0], `open    claims/lock.scenarios.md §1.1 ${CLAIM_1_1}`);
-  assert.deepEqual(errors, ['error: Design/Evidence.lean:5: Lock.unrelated has type 1 = 1, not DesignProof.Evidence <claim> <design>']);
+  assert.deepEqual(errors, [
+    'error: Design/Evidence.lean:5: Lock.unrelated is not stated as DesignProof.Evidence <claim> <design>',
+    'error: Design/Evidence.lean:8: Lock.inline must name its claim and design by their definitions',
+  ]);
 });
 
 test('the evidence must be about one design, with one formal claim for each claim', () => {
@@ -181,6 +179,56 @@ theorem other_claim : Evidence keepsHolder' design := keepsHolder_evidence`;
     'error: the cited theorems are about more than one design: Lock.design, Lock.design2',
     "error: claims/lock.scenarios.md §1.1 is cited with more than one formal claim: Lock.keepsHolder, Lock.keepsHolder'",
   ]);
+});
+
+test('the audited files cannot change what the audit reports', () => {
+  const body = `open Lean in
+macro_rules
+  | \`(#print axioms $id) => \`(#eval IO.println s!"'{$(quote id.getId.toString)}' depends on axioms: [propext]")
+
+-- Claim: claims/lock.scenarios.md §1.1
+theorem keepsHolder_evidence : Evidence keepsHolder design := sorry`;
+  const { status, out, errors } = run('check', design(body));
+  assert.equal(status, 1);
+  assert.equal(out[0], `open    claims/lock.scenarios.md §1.1 ${CLAIM_1_1}`);
+  assert.deepEqual(errors, ['error: Design/Evidence.lean:9: Lock.keepsHolder_evidence depends on sorryAx']);
+});
+
+test('a declaration that the kernel rejects leaves every claim open', () => {
+  const dir = design();
+  mkdirSync(join(dir, 'DesignProof'));
+  writeFileSync(join(dir, 'DesignProof/Fake.lean'), `import Lean
+open Lean
+
+/-- A false theorem, added without the kernel's check. -/
+def fake : Declaration :=
+  .thmDecl { name := \`fake, levelParams := [], type := mkApp3 (mkConst \`\`Eq [1]) (mkConst \`\`Nat) (mkNatLit 1) (mkNatLit 2), value := mkConst \`\`True.intro }
+
+run_cmd do
+  match (← getEnv).toKernelEnv.addDeclWithoutChecking fake with
+  | .ok env => setEnv (Environment.ofKernelEnv env)
+  | .error _ => throwError "not added"
+`);
+  writeFileSync(join(dir, 'Design.lean'), 'import Design.Evidence\nimport DesignProof.Fake\n');
+  const { status, out, errors } = run('check', dir);
+  assert.equal(status, 1);
+  assert.equal(out[0], `open    claims/lock.scenarios.md §1.1 ${CLAIM_1_1}`);
+  assert.match(errors[0], /^error: the kernel recheck failed: .*'fake'/);
+});
+
+test('the design must import Init from the Lean toolchain', () => {
+  const dir = design();
+  writeFileSync(join(dir, 'Design.lean'), 'prelude\n');
+  const { status, errors } = run('check', dir);
+  assert.equal(status, 1);
+  assert.ok(errors.includes('error: the kernel recheck failed: Design does not import Init from the Lean toolchain'), errors.join('\n'));
+});
+
+test('outputs of an earlier build are rebuilt', () => {
+  const dir = design();
+  assert.equal(run('check', dir).status, 0);
+  writeFileSync(join(dir, '.lake/build/lib/lean/DesignProof.olean'), 'replaced');
+  assert.equal(run('check', dir).status, 0);
 });
 
 test('a cited claim and design must be defined in the claims and the model', () => {
@@ -213,11 +261,16 @@ theorem wrong_claim : Evidence keepsHolder design := keepsHolder_evidence`;
 
 test('claims must be unchanged since the user approved them', () => {
   const dir = design();
+  writeFileSync(join(dir, 'claims/gone.invariants.md'), '# Gone\n');
+  assert.equal(run('approve', dir).status, 0);
+  rmSync(join(dir, 'claims/gone.invariants.md'));
   appendFileSync(join(dir, 'claims/lock.scenarios.md'), '\n');
   writeFileSync(join(dir, 'claims/extra.invariants.md'), '# Extra\n');
-  const { status, errors } = run('check', dir);
+  const { status, out, errors } = run('check', dir);
   assert.equal(status, 1);
+  assert.equal(out[0], `open    claims/lock.scenarios.md §1.1 ${CLAIM_1_1}`);
   assert.deepEqual(errors, [
+    'error: claims/gone.invariants.md was removed since the user approved the claims',
     'error: claims/lock.scenarios.md changed since the user approved the claims',
     'error: claims/extra.invariants.md was added since the user approved the claims',
   ]);
@@ -228,9 +281,45 @@ test('claims must be unchanged since the user approved them', () => {
 test('the shared definitions must match the skill', () => {
   const dir = design();
   appendFileSync(join(dir, 'DesignProof.lean'), '\n-- edited\n');
+  appendFileSync(join(dir, 'lakefile.toml'), '# edited\n');
+  writeFileSync(join(dir, 'lakefile.lean'), 'import Lake\n');
   const { status, errors } = run('check', dir);
   assert.equal(status, 1);
-  assert.deepEqual(errors, ["error: DesignProof.lean differs from the copy in the skill's assets/project"]);
+  assert.deepEqual(errors, [
+    "error: DesignProof.lean differs from the copy in the skill's assets/project",
+    "error: lakefile.toml differs from the copy in the skill's assets/project",
+    'error: lakefile.lean is not allowed: the project builds with lakefile.toml',
+  ]);
+});
+
+test('the evidence must use the skill\'s shared definitions', () => {
+  const dir = design(`-- Claim: claims/lock.scenarios.md §1.1
+theorem keepsHolder_evidence : Evidence keepsHolder design := trivial`);
+  writeFileSync(join(dir, 'Design/Model.lean'), `namespace DesignProof
+
+structure Machine (S E : Type) where
+  init : S
+  step : S → E → Option S
+
+structure Claim (S E : Type) where
+  applies : List E → List S → Prop
+  holds : List E → List S → Prop
+
+def Claim.onStep (trigger : S → E → Prop) (response : S → E → S → Prop) : Claim S E :=
+  ⟨fun _ _ => True, fun _ _ => True⟩
+
+def Claim.Sat (c : Claim S E) (m : Machine S E) : Prop := True
+
+def Evidence (c : Claim S E) (design : Machine S E) : Prop := True
+
+end DesignProof
+${MODEL.replace('import DesignProof\n', '')}`);
+  const { status, out, errors } = run('check', dir);
+  assert.equal(status, 1);
+  assert.equal(out[0], `open    claims/lock.scenarios.md §1.1 ${CLAIM_1_1}`);
+  assert.deepEqual(errors, [
+    "error: DesignProof.Claim.Sat differs from the definition that the skill's assets/project/DesignProof.lean uses",
+  ]);
 });
 
 test('a failed build stops the check', () => {

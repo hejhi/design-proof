@@ -1,7 +1,8 @@
 // Usage: node <skill-dir>/scripts/check.mjs <approve|check> <design-dir>
 //
 // approve: records fingerprints of the claim documents in claims/, after the user approves them.
-// check: builds the Lean project, audits every theorem cited by a `-- Claim:` or `-- Refutes:` line,
+// check: builds the Lean project from a clean state, audits every theorem cited by a `-- Claim:` or
+// `-- Refutes:` line with audit.lean, which also compares the build with the skill's own DesignProof.lean,
 // and prints each claim as proven, refuted, or open. It exits with 0 only if every claim is proven.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,12 +12,9 @@ import { fileURLToPath } from 'node:url';
 
 const ALLOWED_AXIOMS = new Set(['propext', 'Classical.choice', 'Quot.sound']);
 const TEMPLATE = fileURLToPath(new URL('../assets/project/', import.meta.url));
-const AUDIT_FILE = '.design-proof-audit.lean';
+const AUDIT = fileURLToPath(new URL('./audit.lean', import.meta.url));
 const CITATION = /^-- (Claim|Refutes): (\S+) (§\d+\.\d+)\s*$/;
-const KINDS = {
-  Claim: { pattern: /^DesignProof\.Evidence (\S+) (\S+)$/, expected: 'DesignProof.Evidence <claim> <design>' },
-  Refutes: { pattern: /^¬DesignProof\.Claim\.Sat (\S+) (\S+)$/, expected: '¬DesignProof.Claim.Sat <claim> <design>' },
-};
+const STATEMENTS = { Claim: 'DesignProof.Evidence <claim> <design>', Refutes: '¬ DesignProof.Claim.Sat <claim> <design>' };
 
 const [command, dir] = process.argv.slice(2);
 if (!['approve', 'check'].includes(command) || !dir) fail([`usage: node ${process.argv[1]} <approve|check> <design-dir>`]);
@@ -40,55 +38,54 @@ function check() {
     [...readFileSync(path.join(dir, file), 'utf8').matchAll(/^### (§\d+\.\d+) (.+)$/gm)].map(([, id, title]) => ({ file, id, title: title.trim() })),
   );
 
+  // Lake would run a lakefile.lean in place of the skill's lakefile.toml.
+  if (existsSync(path.join(dir, 'lakefile.lean'))) fail([...problems, 'lakefile.lean is not allowed: the project builds with lakefile.toml']);
+  // The audit runs this toolchain's own lean: `lake env` would put the build's bin directory first on PATH.
+  const prefix = run('lean', ['--print-prefix']);
+  if (prefix.status !== 0) fail([...problems, `lean failed:\n${tail(prefix.output)}`]);
+  const sysroot = prefix.stdout.trim();
+
+  // Outputs of an earlier build are not trusted: a prover could have replaced them.
+  rmSync(path.join(dir, '.lake'), { recursive: true, force: true });
   const build = run('lake', ['build']);
   if (build.status !== 0) fail([...problems, `lake build failed:\n${tail(build.output)}`]);
 
   const citations = leanFiles(path.join(dir, 'Design')).flatMap(citationsIn);
-  for (const { kind, name, at } of citations) if (!name) problems.push(`${at}: the line after a ${kind} citation must declare the theorem`);
-  const names = [...new Set(citations.map(({ name }) => name).filter(Boolean))];
-  writeFileSync(
-    path.join(dir, AUDIT_FILE),
-    [
-      'import Design',
-      'import Lean',
-      'set_option pp.fieldNotation false',
-      ...names.flatMap((name) => [`#check @${name}`, `#print axioms ${name}`]),
-      // For each name in each theorem's type: the module that defines it, and its doc comment.
-      ...names.map((name) => `#eval show Lean.CoreM Unit from do
-  let env ← Lean.getEnv
-  let some info := env.find? ${JSON.stringify(name)}.toName | return
-  for name in info.type.getUsedConstants do
-    let module := (env.getModuleIdxFor? name).bind fun i => env.header.moduleNames[i.toNat]?
-    let doc := ((← Lean.findDocString? env name).getD "").replace "\\n" " "
-    IO.println s!"defines {module.getD \`none} {name} {doc}"`),
-    ].join('\n'),
-  );
-  const audit = run('lake', ['env', 'lean', AUDIT_FILE]);
-  rmSync(path.join(dir, AUDIT_FILE));
-  const { types, axioms, definitions, errors } = parseAudit(audit.output, names);
-  problems.push(...errors);
+  const audit = run(path.join(sysroot, 'bin', 'lean'), ['--run', AUDIT, path.join(TEMPLATE, 'DesignProof.lean'), ...citations.map(({ target }) => target)],
+    { ...process.env, LEAN_PATH: path.resolve(dir, '.lake/build/lib/lean'), LEAN_SYSROOT: sysroot });
+  const results = audit.output.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
+  if (audit.status !== 0 || results.length !== citations.length + 1) fail([...problems, `the audit failed:\n${tail(audit.output)}`]);
+  const { template, kernel } = results.pop();
+  if (template) problems.push(`${template} differs from the definition that the skill's assets/project/DesignProof.lean uses`);
+  if (kernel !== 'ok') problems.push(`the kernel recheck failed: ${kernel}`);
+  // Unapproved claims, changed shared files, or a failed recheck leave every claim open.
+  const trusted = !problems.length;
 
   const designs = new Set();
   const formal = new Map();
   const status = new Map();
-  for (const { kind, file, id, name, at } of citations.filter(({ name }) => name)) {
+  for (const [index, { kind, file, id, at }] of citations.entries()) {
+    const result = results[index];
+    if (!result.theorem) {
+      problems.push(`${at}: the line after a ${kind} citation must declare a theorem in a file that Design.lean imports`);
+      continue;
+    }
     const key = `${file} ${id}`;
     const issues = [];
     if (!claims.some((claim) => claim.file === file && claim.id === id)) issues.push(`cites ${key}, which does not exist`);
-    for (const axiom of axioms.get(name) ?? []) if (!ALLOWED_AXIOMS.has(axiom)) issues.push(`depends on ${axiom}`);
-    const match = types.has(name) && KINDS[kind].pattern.exec(types.get(name));
-    if (types.has(name) && !match) issues.push(`has type ${types.get(name)}, not ${KINDS[kind].expected}`);
-    if (match) {
-      const [, claim, design] = match;
-      const formalClaim = definitions.get(claim);
-      if (formalClaim?.module !== 'Design.Claims') issues.push(`cites ${claim}, which is not defined in Design/Claims.lean`);
-      else if (!formalClaim.doc.startsWith(`${key} `)) issues.push(`cites ${claim}, whose doc comment does not begin with ${key}`);
-      if (definitions.get(design)?.module !== 'Design.Model') issues.push(`is about ${design}, which is not defined in Design/Model.lean`);
-      designs.add(design);
-      formal.set(key, new Set([...(formal.get(key) ?? []), claim]));
-      if (!issues.length) status.set(key, [...(status.get(key) ?? []), { kind, name, claim }]);
+    for (const axiom of result.axioms) if (!ALLOWED_AXIOMS.has(axiom)) issues.push(`depends on ${axiom}`);
+    if (result.kind !== kind) issues.push(`is not stated as ${STATEMENTS[kind]}`);
+    else if (!result.claim) issues.push('must name its claim and design by their definitions');
+    else {
+      const { claim, design } = result;
+      if (claim.module !== 'Design.Claims') issues.push(`cites ${claim.name}, which is not defined in Design/Claims.lean`);
+      else if (!(claim.doc ?? '').startsWith(`${key} `)) issues.push(`cites ${claim.name}, whose doc comment does not begin with ${key}`);
+      if (design.module !== 'Design.Model') issues.push(`is about ${design.name}, which is not defined in Design/Model.lean`);
+      designs.add(design.name);
+      formal.set(key, new Set([...(formal.get(key) ?? []), claim.name]));
+      if (!issues.length && trusted) status.set(key, [...(status.get(key) ?? []), { kind, name: result.theorem, claim: claim.name }]);
     }
-    problems.push(...issues.map((issue) => `${at}: ${name} ${issue}`));
+    problems.push(...issues.map((issue) => `${at}: ${result.theorem} ${issue}`));
   }
   if (designs.size > 1) problems.push(`the cited theorems are about more than one design: ${[...designs].join(', ')}`);
   for (const [key, claimsOf] of formal) {
@@ -121,52 +118,21 @@ function approvalProblems() {
 
 // The shared definitions decide what counts as evidence, so a copy that differs from the skill's is rejected.
 function templateProblems() {
-  return readdirSync(TEMPLATE)
+  return readdirSync(TEMPLATE).sort()
     .filter((name) => !existsSync(path.join(dir, name)) || sha256(path.join(dir, name)) !== sha256(path.join(TEMPLATE, name)))
     .map((name) => `${name} differs from the copy in the skill's assets/project`);
 }
 
-// Each `-- Claim:` or `-- Refutes:` line cites the theorem declared on the next line.
+// Each `-- Claim:` or `-- Refutes:` line cites the theorem whose name is on the next line.
 function citationsIn(file) {
-  const lines = readFileSync(file, 'utf8').split('\n');
-  const scopes = [];
-  const found = [];
-  lines.forEach((line, index) => {
-    const opened = /^(namespace|(?:noncomputable )?section|mutual)\b\s*(\S*)/.exec(line);
-    if (opened) scopes.push(opened[1] === 'namespace' ? opened[2] : '');
-    else if (/^end\b/.test(line)) scopes.pop();
+  const parts = path.relative(dir, file).split(path.sep);
+  const module = parts.join('.').slice(0, -'.lean'.length);
+  return readFileSync(file, 'utf8').split('\n').flatMap((line, index) => {
     const citation = CITATION.exec(line);
-    if (!citation) return;
-    const at = `${path.relative(dir, file)}:${index + 1}`;
-    const theorem = /^theorem\s+([^\s:({[]+)/.exec(lines[index + 1] ?? '');
-    if (!theorem) {
-      found.push({ kind: citation[1], file: citation[2], id: citation[3], name: null, at });
-      return;
-    }
-    const name = theorem[1].startsWith('_root_.') ? theorem[1].slice(7) : [...scopes.filter(Boolean), theorem[1]].join('.');
-    found.push({ kind: citation[1], file: citation[2], id: citation[3], name, at });
+    if (!citation) return [];
+    const [, kind, cited, id] = citation;
+    return [{ kind, file: cited, id, at: `${parts.join('/')}:${index + 1}`, target: `${module}:${index + 2}` }];
   });
-  return found;
-}
-
-// `#check` prints `<name> : <type>` and `#print axioms` prints the axioms of a theorem; Lean continues a long
-// message on indented lines.
-function parseAudit(output, names) {
-  const types = new Map();
-  const axioms = new Map();
-  const definitions = new Map();
-  const errors = [];
-  for (const line of output.replace(/\n\s+/g, ' ').split('\n')) {
-    const name = names.find((candidate) => line.startsWith(`${candidate} : `));
-    if (name) types.set(name, line.slice(name.length + 3));
-    const printed = /^'([^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)/.exec(line);
-    if (printed) axioms.set(printed[1], printed[2] ? printed[2].split(',').map((axiom) => axiom.trim()) : []);
-    const defined = /^defines (\S+) (\S+) (.*)$/.exec(line);
-    if (defined) definitions.set(defined[2], { module: defined[1], doc: defined[3].trim() });
-    if (/^\S+:\d+:\d+: error/.test(line)) errors.push(line.replace(`${AUDIT_FILE}:`, 'audit:'));
-  }
-  for (const name of names) if (!axioms.has(name) && !errors.length) errors.push(`${name}: no axiom report`);
-  return { types, axioms, definitions, errors };
 }
 
 function leanFiles(folder) {
@@ -178,10 +144,10 @@ function leanFiles(folder) {
   });
 }
 
-function run(program, args) {
-  const result = spawnSync(program, args, { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28 });
+function run(program, args, env = process.env) {
+  const result = spawnSync(program, args, { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28, env });
   if (result.error) fail([`${program} could not run: ${result.error.message}; install Lean through elan and put it on PATH`]);
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  return { status: result.status, stdout: result.stdout, output: `${result.stdout}${result.stderr}` };
 }
 
 function tail(output) {

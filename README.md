@@ -17,7 +17,7 @@ A claim counts as proven only when its evidence has three parts:
 - **Witness**: a run of the design that the claim applies to, so the claim is not true merely because its condition can never occur.
 - **Mutant**: a changed design that breaks the claim, so the claim does not hold for every design.
 
-A script builds the Lean project and audits the evidence. It rejects proofs that use `sorry` or any axiom beyond Lean's standard three, claims that changed since you approved them, formal claims that are not the formalizer's, and edits to the shared definitions.
+A script builds the Lean project from a clean state, rechecks in Lean's kernel every declaration that is not from Lean's own library, compares the definitions the build used with the skill's shared definitions, and audits the evidence by reading the compiled project as data, so commands in the files it audits cannot change how it reads them. It does not guard against code that the build runs, such as `#eval` or `run_cmd`, which has the same access as a shell: the provers' instructions forbid such commands. It rejects a `lakefile.lean`, proofs that use `sorry` or any axiom beyond Lean's standard three, claims that changed since you approved them, formal claims that are not the formalizer's, and edits to the shared definitions.
 
 The orchestrator classifies each refutation as one of:
 
@@ -30,7 +30,9 @@ Rounds stop when every claim is proven, and are capped at 3. The report lists th
 
 ## Install
 
-Copy or link `skills/design-proof` into your agent's skills directory, such as `~/.claude/skills/`.
+```sh
+npx skills add hejhi/design-proof
+```
 
 ## Usage
 
@@ -43,7 +45,7 @@ The design, its claims, and the Lean project are written to the directory you na
 
 ## Requirements
 
-An agent that runs subagents in parallel, such as Claude Code or Codex, plus Node.js and Lean 4, installed through `elan`. The first build downloads the Lean version pinned in `lean-toolchain`.
+An agent that runs subagents in parallel, such as Claude Code or Codex, and Node.js. The agent installs Lean 4 through `elan` if it is missing, and the first build downloads the Lean version pinned in `lean-toolchain`.
 
 ## Tests
 

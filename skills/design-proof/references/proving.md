@@ -37,7 +37,7 @@ The citation line must be directly above the `theorem` line, and `<claim>` must 
 - For `witness`, give a concrete list of events; `rfl` usually proves the run. For an invariant, choose a run that ends at the limit its property states, such as a full queue or the last request a limit allows, not the empty run.
 - For `mutant`, define a machine that differs from `design` in one change that a careless design could make, with a doc comment that names the change.
 - If the claim is false, give a refutation whose proof follows one concrete run, so the run can be read from it.
-- Never use `sorry`, `admit`, `native_decide`, or new axioms: `check` rejects every axiom except `propext`, `Classical.choice`, and `Quot.sound`. Never edit `Design/Model.lean` or `Design/Claims.lean`: if one seems wrong, report it.
+- Never use `sorry`, `admit`, `native_decide`, or new axioms: `check` rejects every axiom except `propext`, `Classical.choice`, and `Quot.sound`. Never write commands that run code during the build, such as `#eval`, `run_cmd`, or `initialize`, and never add a `lakefile.lean`. Never edit `Design/Model.lean` or `Design/Claims.lean`: if one seems wrong, report it.
 - Check your file with `lake env lean Design/Evidence/<Name>.lean`, not `lake build`, because other provers work in the same directory.
 
 Return for each claim:
