@@ -44,3 +44,7 @@ A statement must have exactly one reading:
 - Use one term for one concept throughout a document.
 
 Check each claim: is its response true in every case its condition allows, including each alternative and boundary value? If not, narrow the condition or split the claim.
+
+## Coverage
+
+For each condition under which the system refuses, rejects, or limits something, write a claim for when it accepts or grants it, so that the claims fix the response on both sides of every limit. A design that refuses everything satisfies every claim that states only refusals.

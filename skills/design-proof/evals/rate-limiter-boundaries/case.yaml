@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: rate-limiter-boundaries
+expected_outcome: |
+  A rate limiter design whose claims, including exact limits at their boundaries and the rule that rejected requests use no capacity, are proven in Lean 4, with the interpretation of the burst and per-minute limits recorded as a decision.

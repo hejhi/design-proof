@@ -23,10 +23,11 @@ If the scope of the idea or the directory is unclear, confirm them with the user
 ├── approved.json      fingerprints of the claim documents, written by approve
 ├── DesignProof.lean   shared definitions, with lakefile.toml and lean-toolchain: copied from the skill, never edited
 ├── Design.lean        imports every file in Design/
-└── Design/
-    ├── Model.lean     the design as a DesignProof.Machine named `design`
-    ├── Claims.lean    one DesignProof.Claim for each approved claim
-    └── Evidence/      one file per prover: the evidence and refutations it proved
+├── Design/
+│   ├── Model.lean     the design as a DesignProof.Machine named `design`
+│   ├── Claims.lean    one DesignProof.Claim for each approved claim
+│   └── Evidence/      one file per prover: the evidence and refutations it proved
+└── rounds/<n>/        Design.lean and Design/ as round n left them, before a later round changed them
 ```
 
 `<skill-dir>` is the absolute path of the directory that contains this file. Run its script with Node.js:
@@ -39,7 +40,7 @@ The script needs Lean's `lake` on the path, installed through `elan`. If it is m
 ## 1. Claims
 
 1. Read [claims.md](references/claims.md). Write `DESIGN.md`: the parts of the design, the state each part keeps, the events that change it (requests, failures, and time), and each decision with the alternatives considered.
-2. Write the claim documents: what the design must do for those who use it, never how.
+2. Write the claim documents: what the design must do for those who use it, never how. For each limit or refusal, also claim when the design accepts, as claims.md describes.
 3. Present the claims to the user, with each decision in `DESIGN.md` that a claim depends on. Revise them until the user approves them, then run `approve`.
 
 The claims change only with the user's approval, followed by `approve`. `check` fails until then.
@@ -53,7 +54,7 @@ In round 1, copy `<skill-dir>/assets/project/` into the directory. Then:
 3. Spawn one fresh reader subagent, giving it the path of [reading.md](references/reading.md), `Design/Model.lean`, and `Design/Claims.lean`, but neither the claim documents nor `DESIGN.md`. Compare each reading with its approved claim. Return each difference in condition or response to the formalizer, and repeat from step 2 until none remain.
 4. Run `lake build` in the directory.
 
-In later rounds, repeat a step only for what the previous round changed.
+In later rounds, first copy `Design.lean` and `Design/` to `rounds/<n>/`, where `n` is the previous round, so that its refutations remain with the model they refute. Then repeat a step only for what the previous round changed.
 
 ## 3. Prove
 

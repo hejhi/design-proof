@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: lease-lock-paused-holder
+expected_outcome: |
+  A design for a leased lock whose required behavior is stated as plain-language claims and proven in Lean 4. The design prevents a paused worker whose lease expired from writing to storage, for example with fencing tokens that storage checks, and the report shows the run in which a paused holder would otherwise write.

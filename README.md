@@ -21,8 +21,9 @@ A script builds the Lean project and audits the evidence. It rejects proofs that
 
 The orchestrator classifies each refutation as one of:
 
-- **Design bug**: the orchestrator changes the design and records the decision with the run that led to it.
+- **Design bug**: the orchestrator changes the design and records the decision with the run that led to it. The refuted model and its refutation are kept in `rounds/`.
 - **Model bug**: the model allows a run that the design does not; the modeler fixes it.
+- **Formalization bug**: the formal claim fails where the approved claim holds; the formalizer fixes it.
 - **Conflict**: no design the orchestrator can find satisfies every claim. You decide which claim yields, and how.
 
 Rounds stop when every claim is proven, and are capped at 3. The report lists the claims' status, the design decisions and your rulings, and what the model leaves out. Proofs hold for the model, not for an implementation, but the approved claims can drive the implementation's tests.

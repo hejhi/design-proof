@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: upload-cleanup-bug
+expected_outcome: |
+  The design's requirement that a completed upload stays downloadable is refuted by a concrete run in which cleanup deletes the parts of an upload pending for more than an hour and the client then completes it. The design is changed to prevent that run, and the changed design's claims are proven in Lean 4.
+context:
+  scaffold_script: place-files.sh

@@ -34,7 +34,7 @@ theorem <name> : ¬ DesignProof.Claim.Sat <Namespace>.<claim> <Namespace>.design
 The citation line must be directly above the `theorem` line, and `<claim>` must be the claim's definition in `Design/Claims.lean`.
 
 - `Claim.onStep_sat_iff` and `Claim.always_sat_iff` turn `Sat` into a statement about every reachable state. Prove such a statement by induction on `Machine.Reachable`, often after proving a stronger invariant. For a claim defined directly, `Machine.run_concat` splits a run that ends with an event into the earlier run and one step.
-- For `witness`, give a concrete list of events; `rfl` usually proves the run.
+- For `witness`, give a concrete list of events; `rfl` usually proves the run. For an invariant, choose a run that ends at the limit its property states, such as a full queue or the last request a limit allows, not the empty run.
 - For `mutant`, define a machine that differs from `design` in one change that a careless design could make, with a doc comment that names the change.
 - If the claim is false, give a refutation whose proof follows one concrete run, so the run can be read from it.
 - Never use `sorry`, `admit`, `native_decide`, or new axioms: `check` rejects every axiom except `propext`, `Classical.choice`, and `Quot.sound`. Never edit `Design/Model.lean` or `Design/Claims.lean`: if one seems wrong, report it.
