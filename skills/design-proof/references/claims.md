@@ -41,3 +41,5 @@ It must have exactly one reading. Name the actor and the object of every event. 
 Its response must be true in every case that its condition allows, including each boundary value. If not, narrow the condition or split the claim.
 
 For each limit or refusal, also claim when the design accepts. Otherwise a design that refuses everything satisfies the claims.
+
+If something must finish or happen eventually, claim a deadline, as in "the Print Queue SHALL print each job within 10 minutes of accepting it": the proofs cover runs that end, and no such run shows that something never happens. If the design can give no deadline, list the behavior in `DESIGN.md` as out of scope, and tell the user when you present the claims that the proofs will not cover it.

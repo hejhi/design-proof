@@ -32,6 +32,6 @@ At most six findings, the most harmful first. Do not fill the list: none is a co
 2. The run, as numbered events in the design's own words, with the unusual ones marked. For a needless part: what goes, and why no harm follows.
 3. The result: what is lost, wrong, or misleading at the end, and for whom.
 4. The claims or decisions that cause or allow it, by identifier.
-5. The smallest change that prevents it. Prefer one that removes or merges parts, and say if it needs a new claim, term, or exception.
+5. The smallest change that prevents it. Prefer one that removes or merges parts, and say if it needs a new claim, term, or exception. If the harm is that something never finishes, propose a claim with a deadline, or, if the design can give none, that `DESIGN.md` puts it out of scope: the proofs cannot cover "eventually".
 
 Then answer in at most five sentences: is the design's central rule sound for its purpose, or would a simpler rule make several parts unnecessary?

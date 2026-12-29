@@ -56,7 +56,7 @@ Read the counterexample of each `refuted` claim as a run of events and states in
 - **Formalization bug**: the formal claim fails where the approved claim holds. Record the difference for the formalizer.
 - **Conflict**: no change you can find satisfies every claim. Show the user the run, the claims involved, and the options. Revise the claims as the user rules, then run `approve`.
 
-For each `open` claim, give the prover's attempts and suspected counterexample to the next round's prover.
+For each `open` claim, give the prover's attempts and suspected counterexample to the next round's prover. If the attempts show that an unlimited number of parts blocks the proof, tell the modeler which number to bound.
 
 Stop when `check` exits with 0, or after round 3. Otherwise start the next round at section 2, or at section 3 if only proofs are missing.
 
