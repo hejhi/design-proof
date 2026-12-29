@@ -25,16 +25,13 @@ def closure (env : Environment) (names : Array Name) : Array Name := Id.run do
     if let some info := env.find? next then todo := todo ++ info.getUsedConstantsAsSet.toArray
   return seen.toArray.qsort (·.toString < ·.toString)
 
-/-- The axioms that `name` depends on. -/
 def axiomsOf (env : Environment) (name : Name) : Array Name :=
   (closure env #[name]).filter fun name => (env.find? name).any (·.isAxiom)
 
-/-- The line that the name of `name`'s declaration starts on. -/
 def nameLine? (env : Environment) (name : Name) : Option Nat :=
   (declRangeExt.find? (level := .server) env name <|> declRangeExt.find? (level := .exported) env name).map
     (·.selectionRange.pos.line)
 
-/-- A constant that the cited theorem's statement names: its module and its doc comment. -/
 def describe (env : Environment) (name : Name) : IO Json := do
   let module := (env.getModuleIdxFor? name).bind (env.header.moduleNames[·.toNat]?)
   let doc ← findSimpleDocString? env name

@@ -259,6 +259,21 @@ theorem wrong_claim : Evidence keepsHolder design := keepsHolder_evidence`;
   ]);
 });
 
+test('a line break may follow the identifier in the doc comment of a formal claim', () => {
+  const dir = design(`${PROVEN}
+
+-- Claim: claims/lock.scenarios.md §1.1
+theorem longer_identifier : Evidence keepsHolder' design := keepsHolder_evidence`);
+  writeFileSync(join(dir, 'Design/Claims.lean'), FORMAL.replace('§1.1 WHILE', '§1.1\nWHILE').replace('§1.1 again', '§1.10 again'));
+  const { status, out, errors } = run('check', dir);
+  assert.equal(status, 1);
+  assert.equal(out[0], proven);
+  assert.deepEqual(errors, [
+    "error: Design/Evidence.lean:15: Lock.longer_identifier cites Lock.keepsHolder', whose doc comment does not begin with claims/lock.scenarios.md §1.1",
+    "error: claims/lock.scenarios.md §1.1 is cited with more than one formal claim: Lock.keepsHolder, Lock.keepsHolder'",
+  ]);
+});
+
 test('claims must be unchanged since the user approved them', () => {
   const dir = design();
   writeFileSync(join(dir, 'claims/gone.invariants.md'), '# Gone\n');

@@ -1,9 +1,7 @@
 // Usage: node <skill-dir>/scripts/check.mjs <approve|check> <design-dir>
 //
-// approve: records fingerprints of the claim documents in claims/, after the user approves them.
-// check: builds the Lean project from a clean state, audits every theorem cited by a `-- Claim:` or
-// `-- Refutes:` line with audit.lean, which also compares the build with the skill's own DesignProof.lean,
-// and prints each claim as proven, refuted, or open. It exits with 0 only if every claim is proven.
+// approve: records fingerprints of the claim documents, after the user approves them.
+// check: prints each claim as proven, refuted, or open, and exits with 0 only if every claim is proven.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -79,7 +77,7 @@ function check() {
     else {
       const { claim, design } = result;
       if (claim.module !== 'Design.Claims') issues.push(`cites ${claim.name}, which is not defined in Design/Claims.lean`);
-      else if (!(claim.doc ?? '').startsWith(`${key} `)) issues.push(`cites ${claim.name}, whose doc comment does not begin with ${key}`);
+      else if (!(claim.doc ?? '').replace(/\s+/g, ' ').startsWith(`${key} `)) issues.push(`cites ${claim.name}, whose doc comment does not begin with ${key}`);
       if (design.module !== 'Design.Model') issues.push(`is about ${design.name}, which is not defined in Design/Model.lean`);
       designs.add(design.name);
       formal.set(key, new Set([...(formal.get(key) ?? []), claim.name]));
@@ -116,7 +114,6 @@ function approvalProblems() {
     .map((name) => `${name} ${!fingerprints[name] ? 'was removed' : !approved[name] ? 'was added' : 'changed'} since the user approved the claims`);
 }
 
-// The shared definitions decide what counts as evidence, so a copy that differs from the skill's is rejected.
 function templateProblems() {
   return readdirSync(TEMPLATE).sort()
     .filter((name) => !existsSync(path.join(dir, name)) || sha256(path.join(dir, name)) !== sha256(path.join(TEMPLATE, name)))
