@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -276,14 +277,14 @@ theorem longer_identifier : Evidence keepsHolder' design := keepsHolder_evidence
 
 test('claims must be unchanged since the user approved them', () => {
   const dir = design();
-  writeFileSync(join(dir, 'claims/gone.invariants.md'), '# Gone\n');
+  writeFileSync(join(dir, 'claims/gone.invariants.md'), CLAIMS);
   assert.equal(run('approve', dir).status, 0);
   rmSync(join(dir, 'claims/gone.invariants.md'));
   appendFileSync(join(dir, 'claims/lock.scenarios.md'), '\n');
-  writeFileSync(join(dir, 'claims/extra.invariants.md'), '# Extra\n');
+  writeFileSync(join(dir, 'claims/extra.invariants.md'), CLAIMS);
   const { status, out, errors } = run('check', dir);
   assert.equal(status, 1);
-  assert.equal(out[0], `open    claims/lock.scenarios.md §1.1 ${CLAIM_1_1}`);
+  assert.deepEqual(out.slice(0, 2), ['claims/extra.invariants.md', 'claims/lock.scenarios.md'].map((file) => `open    ${file} §1.1 ${CLAIM_1_1}`));
   assert.deepEqual(errors, [
     'error: claims/gone.invariants.md was removed since the user approved the claims',
     'error: claims/lock.scenarios.md changed since the user approved the claims',
@@ -341,6 +342,31 @@ test('a failed build stops the check', () => {
   const { status, out, errors } = run('check', design('theorem broken : 1 = 2 := rfl'));
   assert.deepEqual({ status, out }, { status: 1, out: [''] });
   assert.match(errors[0], /^error: lake build failed:/);
+});
+
+test('a claim document must have claims, under readable headings with unique identifiers', () => {
+  const heading = 'a heading must have the form "# <system>", "## §N <title>", or "### §N.M <title>"';
+  const unread = ['### §1.2: Colon', '### §1.2.3 Third level', '#### §1.2 Fourth level', ' ### §1.2 Indented', '### 1.2 No sign'];
+  const cases = [
+    [`${CLAIMS}${unread.join('\n')}\n`, unread.map((_, index) => `error: claims/lock.scenarios.md:${10 + index}: ${heading}`)],
+    [`${CLAIMS}## §1 Releases\n### §1.1 A release frees the lock\n### §1.2 Once\n`, [
+      'error: claims/lock.scenarios.md:10: §1 is used more than once',
+      'error: claims/lock.scenarios.md:11: §1.1 is used more than once',
+    ]],
+    ['# Lock\n\n## §1 Requests\n', ['error: claims/lock.scenarios.md has no claims']],
+  ];
+  for (const [claims, expected] of cases) {
+    const dir = design();
+    writeFileSync(join(dir, 'claims/lock.scenarios.md'), claims);
+    assert.deepEqual(run('approve', dir), { status: 1, out: [''], errors: expected });
+    // An approval that was not written by the script does not make the headings readable.
+    const sha256 = createHash('sha256').update(claims).digest('hex');
+    writeFileSync(join(dir, 'approved.json'), JSON.stringify({ 'claims/lock.scenarios.md': sha256 }));
+    const { status, out, errors } = run('check', dir);
+    assert.equal(status, 1);
+    assert.ok(!out.some((line) => line.startsWith('proven')), out.join('\n'));
+    assert.deepEqual(errors.slice(0, expected.length), expected);
+  }
 });
 
 test('usage and missing claims are reported', () => {

@@ -16,7 +16,9 @@ Put invariants in `claims/<system>.invariants.md` and scenarios in `claims/<syst
 WHILE the queue holds fewer than 10 jobs, WHEN a client adds a job, the Print Queue SHALL place that job after every job in the queue.
 ```
 
-Under the `#` heading, define each term that the claims rely on, so that the user's approval covers its meaning.
+Write each heading exactly in this form, with one space between an identifier and its title: `approve` and `check` reject any other heading, a repeated identifier, and a document without claims.
+
+Under the `#` heading, you may state the system's purpose, in one paragraph of at most three sentences. Define no terms, there or in another file such as `DESIGN.md`. Instead, state the condition, quantity, or set itself in each claim that needs it, in the same words each time. Definitions collect behavior that no claim states, so the user does not see it as a claim and no proof covers it.
 
 Use each identifier once in a document. If you change one, change every citation of it.
 
@@ -36,7 +38,7 @@ Write each claim as one sentence in the EARS pattern, with its keywords in upper
 
 ## Check each claim
 
-It must have exactly one reading. Name the actor and the object of every event. Give bounds with their units, and say whether they are inclusive. Write "exactly" or "each" instead of "only", whose meaning depends on its position. Use one term for one concept throughout a document.
+It must have exactly one reading, from its statement alone. Name the actor and the object of every event. Give bounds with their units, and say whether they are inclusive. Write "exactly" or "each" instead of "only", whose meaning depends on its position. Use one term for one concept throughout a document.
 
 Its response must be true in every case that its condition allows, including each boundary value. If not, narrow the condition or split the claim.
 

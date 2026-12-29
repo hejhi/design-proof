@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ALLOWED_AXIOMS = new Set(['propext', 'Classical.choice', 'Quot.sound']);
 const TEMPLATE = fileURLToPath(new URL('../assets/project/', import.meta.url));
 const AUDIT = fileURLToPath(new URL('./audit.lean', import.meta.url));
+const HEADING = /^(?:#|## (?<section>§\d+)|### (?<claim>§\d+\.\d+)) +\S/;
 const CITATION = /^-- (Claim|Refutes): (\S+) (§\d+\.\d+)\s*$/;
 const STATEMENTS = { Claim: 'DesignProof.Evidence <claim> <design>', Refutes: '¬ DesignProof.Claim.Sat <claim> <design>' };
 
@@ -24,6 +25,8 @@ if (!claimFiles.length) fail([`${dir} has no claim documents in claims/`]);
 const fingerprints = Object.fromEntries(claimFiles.map((file) => [file, sha256(path.join(dir, file))]));
 
 if (command === 'approve') {
+  const problems = claimProblems();
+  if (problems.length) fail(problems);
   writeFileSync(path.join(dir, 'approved.json'), `${JSON.stringify(fingerprints, null, 2)}\n`);
   console.log(`approved: ${claimFiles.join(', ')}`);
 } else {
@@ -31,7 +34,7 @@ if (command === 'approve') {
 }
 
 function check() {
-  const problems = [...approvalProblems(), ...templateProblems()];
+  const problems = [...claimProblems(), ...approvalProblems(), ...templateProblems()];
   const claims = claimFiles.flatMap((file) =>
     [...readFileSync(path.join(dir, file), 'utf8').matchAll(/^### (§\d+\.\d+) (.+)$/gm)].map(([, id, title]) => ({ file, id, title: title.trim() })),
   );
@@ -56,7 +59,7 @@ function check() {
   const { template, kernel } = results.pop();
   if (template) problems.push(`${template} differs from the definition that the skill's assets/project/DesignProof.lean uses`);
   if (kernel !== 'ok') problems.push(`the kernel recheck failed: ${kernel}`);
-  // Unapproved claims, changed shared files, or a failed recheck leave every claim open.
+  // Unreadable or unapproved claims, changed shared files, or a failed recheck leave every claim open.
   const trusted = !problems.length;
 
   const designs = new Set();
@@ -102,6 +105,27 @@ function check() {
   if (problems.length) fail(problems);
   const isProven = ({ file, id }) => status.get(`${file} ${id}`)?.every(({ kind }) => kind === 'Claim');
   process.exit(claims.every(isProven) ? 0 : 1);
+}
+
+// A claim under a heading that this script cannot read would be missing from the report,
+// and evidence for one of two claims that share an identifier would count for both.
+function claimProblems() {
+  return claimFiles.flatMap((file) => {
+    const ids = new Set();
+    let hasClaims = false;
+    const problems = readFileSync(path.join(dir, file), 'utf8').split('\n').flatMap((line, index) => {
+      if (!/^\s*#/.test(line)) return [];
+      const heading = HEADING.exec(line);
+      if (!heading) return [`${file}:${index + 1}: a heading must have the form "# <system>", "## §N <title>", or "### §N.M <title>"`];
+      const { section, claim } = heading.groups;
+      const id = section ?? claim;
+      if (claim) hasClaims = true;
+      if (ids.has(id)) return [`${file}:${index + 1}: ${id} is used more than once`];
+      if (id) ids.add(id);
+      return [];
+    });
+    return problems.length || hasClaims ? problems : [`${file} has no claims`];
+  });
 }
 
 function approvalProblems() {

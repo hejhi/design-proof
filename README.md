@@ -22,6 +22,12 @@ The agent asks you to approve the claims before it proves them. Read them closel
 
 The proofs do not cover your implementation. Use the claims to write its tests.
 
+design-proof writes its claims in the [Semantic Claims](https://github.com/hejhi/semantic-claims) format. It works without the Semantic Claims skill, but I recommend installing it: your agent can then write tests from the approved claims, and keep both up to date as the code changes.
+
+```sh
+npx skills add hejhi/semantic-claims#v0.4.0
+```
+
 To check the result yourself:
 
 ```sh
